@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { computeMcpFingerprint } from "./matcher.js";
+import { scrubValue, type ScrubOptions } from "./scrubber.js";
 import { CassetteStore } from "./store.js";
 import type { McpCassetteEntry, TapeMode } from "./types.js";
 
@@ -27,6 +28,7 @@ export interface McpTapeOptions {
   readonly cassettePath: string;
   readonly mode?: TapeMode;
   readonly upstream?: McpTransportHandler;
+  readonly scrub?: ScrubOptions;
 }
 
 export interface McpTapeHandle {
@@ -79,9 +81,9 @@ export function createMcpTape(options: McpTapeOptions): McpTapeHandle {
         fingerprint,
         recordedAt: new Date().toISOString(),
         method: request.method,
-        params: request.params,
-        result: response.result,
-        error: response.error,
+        params: scrubValue(request.params, options.scrub),
+        result: scrubValue(response.result, options.scrub),
+        error: scrubValue(response.error, options.scrub),
       };
       store.addMcp(entry);
       return { ...response, id: reqId };

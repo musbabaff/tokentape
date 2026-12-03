@@ -62,7 +62,7 @@ export function scrubUrl(rawUrl: string): string {
 export function scrubText(text: string, options?: ScrubOptions): string {
   let result = text;
   for (const secret of options?.extraSecrets ?? []) {
-    if (secret && secret.length >= 6) {
+    if (secret) {
       result = result.split(secret).join("[REDACTED]");
     }
   }
@@ -70,6 +70,40 @@ export function scrubText(text: string, options?: ScrubOptions): string {
     result = result.replace(pattern, "[REDACTED]");
   }
   return result;
+}
+
+/** Recursively scrub string values while preserving the JSON-compatible shape. */
+export function scrubValue<T>(value: T, options?: ScrubOptions): T {
+  const seen = new WeakMap<object, unknown>();
+
+  const visit = (current: unknown): unknown => {
+    if (typeof current === "string") return scrubText(current, options);
+    if (current === null || typeof current !== "object") return current;
+
+    const previous = seen.get(current);
+    if (previous !== undefined) return previous;
+
+    if (Array.isArray(current)) {
+      const output: unknown[] = [];
+      seen.set(current, output);
+      for (const item of current) output.push(visit(item));
+      return output;
+    }
+
+    const output: Record<string, unknown> = {};
+    seen.set(current, output);
+    for (const [key, item] of Object.entries(current as Record<string, unknown>)) {
+      Object.defineProperty(output, key, {
+        value: visit(item),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+    return output;
+  };
+
+  return visit(value) as T;
 }
 
 export function detectLeakedSecrets(text: string): string[] {

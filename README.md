@@ -86,6 +86,27 @@ const mcp = createMcpTape({
 const tools = await mcp.send({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
 ```
 
+Wrap an existing newline-delimited stdio MCP server without changing application code:
+
+```bash
+# Record calls while proxying them to the real server.
+tokentape mcp-wrap --cassette ./cassettes/filesystem.json --mode record -- npx @modelcontextprotocol/server-filesystem .
+
+# Replay from the cassette. The command after -- is not spawned.
+tokentape mcp-wrap --cassette ./cassettes/filesystem.json --mode replay -- npx @modelcontextprotocol/server-filesystem .
+```
+
+`mcp-wrap` defaults to `replay`, so it never starts a server or writes a cassette unless
+you explicitly select `record`, `auto`, or `passthrough`. Known API-key formats are
+redacted from recorded MCP parameters, results, and errors. Cassettes can still
+contain prompts, file contents, and other application data, so review them before
+committing or sharing them. The CLI scrub command does not sanitize MCP entries.
+In `auto` mode the server runs and the whole session is recorded. Use `replay`
+explicitly to answer only from the cassette without spawning the server.
+Only one `mcp-wrap` recorder may use a cassette path at a time; a `.lock` file
+prevents a second writer. Remove an orphaned lock only after checking that no
+recorder still owns that cassette.
+
 ---
 
 ## Architecture
@@ -106,6 +127,7 @@ flowchart LR
 
 ```bash
 tokentape proxy --cassette <file.json> [--port 4141] [--mode auto|record|replay] [--strategy canonical|exact|messages] [--target <url>]
+tokentape mcp-wrap --cassette <file.json> [--mode auto|record|replay|passthrough] -- <command> [args...]
 tokentape stats <file-or-dir> [--json]      # Token counts & estimated USD saved per CI run
 tokentape verify <file-or-dir> [--json]     # CI gate: validates schema & fails if any API key leaked
 tokentape inspect <file.json> [--json]      # Inspect recorded HTTP/SSE/MCP entries

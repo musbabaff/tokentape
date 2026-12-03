@@ -6,3 +6,4 @@ export * from "./store.js";
 export * from "./fetch.js";
 export * from "./proxy.js";
 export * from "./mcp.js";
+export * from "./mcp-wrap.js";

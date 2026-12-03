@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from "node:fs";
 import { startTapeProxy } from "./proxy.js";
+import { runMcpWrap } from "./mcp-wrap.js";
 import { detectLeakedSecrets, scrubHeaders, scrubText, scrubUrl } from "./scrubber.js";
 import { collectCassetteFiles, computeStats } from "./store.js";
 import type { CassetteFile, MatchStrategy, TapeMode } from "./types.js";
@@ -12,6 +13,8 @@ function printHelp(): void {
 
 Usage:
   tokentape proxy --cassette <file.json> [options]   Start local LLM HTTP/SSE record-replay proxy
+  tokentape mcp-wrap --cassette <file.json> [--mode <mode>] -- <command> [args...]
+                                                     Wrap a newline-delimited stdio MCP server
   tokentape stats <file-or-dir> [--json]             Calculate recorded tokens & estimated USD saved
   tokentape verify <file-or-dir> [--json]            Validate cassette schema & fail if secrets leaked
   tokentape inspect <file.json> [--json]             Inspect entries inside a cassette
@@ -63,7 +66,11 @@ function strFlag(flags: Record<string, string | boolean>, key: string): string |
 }
 
 async function main(): Promise<void> {
-  const { positionals, flags } = parseArgs(process.argv.slice(2));
+  const rawArgs = process.argv.slice(2);
+  const separatorIndex = rawArgs.indexOf("--");
+  const tokentapeArgs = separatorIndex === -1 ? rawArgs : rawArgs.slice(0, separatorIndex);
+  const wrappedCommand = separatorIndex === -1 ? [] : rawArgs.slice(separatorIndex + 1);
+  const { positionals, flags } = parseArgs(tokentapeArgs);
   if (flags.version) {
     console.log(VERSION);
     return;
@@ -219,6 +226,35 @@ async function main(): Promise<void> {
     };
     process.on("SIGINT", shutdown);
     process.on("SIGTERM", shutdown);
+    return;
+  }
+
+  if (command === "mcp-wrap") {
+    const cassettePath = strFlag(flags, "cassette");
+    const mode = (strFlag(flags, "mode") ?? "replay") as TapeMode;
+    const validModes: readonly TapeMode[] = ["auto", "record", "replay", "passthrough"];
+    if (!cassettePath || wrappedCommand.length === 0) {
+      console.error("Usage: tokentape mcp-wrap --cassette <file.json> [--mode <mode>] -- <command> [args...]");
+      process.exitCode = 1;
+      return;
+    }
+    if (!validModes.includes(mode)) {
+      console.error(`Invalid mcp-wrap mode: ${mode}`);
+      process.exitCode = 1;
+      return;
+    }
+    if ("secret" in flags) {
+      console.error("mcp-wrap does not accept --secret; review MCP cassette content before sharing it.");
+      process.exitCode = 1;
+      return;
+    }
+
+    await runMcpWrap({
+      cassettePath,
+      mode,
+      command: wrappedCommand[0]!,
+      args: wrappedCommand.slice(1),
+    });
     return;
   }
 
